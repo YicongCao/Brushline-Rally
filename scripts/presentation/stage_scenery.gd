@@ -1,6 +1,8 @@
 class_name RallyStageScenery
 extends Node3D
 
+const ROADSIDE := preload("res://scripts/visual/roadside_details.gd")
+
 var route: RallyStageRoute
 var generator: RallyStageGenerator
 var center := Vector3.ZERO
@@ -251,11 +253,19 @@ func _apply_materials() -> void:
 	ground.set_shader_parameter("desert",generator.definition.environment_id=="desert")
 	ground.set_shader_parameter("wear_strength",.48)
 	ground.set_shader_parameter("wear_atlas",preload("res://assets/brushline/road-wear.png"))
+	ground.set_shader_parameter("loose",preload("res://assets/cinema/gravel_road_diff.jpg"))
+	ground.set_shader_parameter("loose_normal",preload("res://assets/cinema/gravel_road_nor_gl.jpg"))
+	ground.set_shader_parameter("tar",preload("res://assets/cinema/asphalt_02_diff.jpg"))
+	ground.set_shader_parameter("tar_normal",preload("res://assets/cinema/asphalt_02_nor_gl.jpg"))
+	ground.set_shader_parameter("soil",preload("res://assets/cinema/muddy_tracks_diff.jpg"))
+	ground.set_shader_parameter("soil_normal",preload("res://assets/cinema/muddy_tracks_nor_gl.jpg"))
 	if not generator.definition.mountain_cliff_sections.is_empty():
 		ground.set_shader_parameter("mountain_section_count",generator.definition.mountain_cliff_sections.size())
 		ground.set_shader_parameter("mountain_sections",generator.definition.mountain_cliff_sections)
 	_theme_ground(ground)
-	for mesh: MeshInstance3D in generator.road_visuals: mesh.material_override = ground
+	for mesh: MeshInstance3D in generator.road_visuals:
+		mesh.material_override = ground
+		mesh.layers |= 32
 	var water := ShaderMaterial.new()
 	water.shader = preload("res://assets/shaders/stage_water.gdshader")
 	for mesh: MeshInstance3D in generator.water_visuals: mesh.material_override = water
@@ -277,13 +287,21 @@ func _build_terrain() -> void:
 		chunks.assign(cached.meshes)
 	else:
 		vertices.resize((count.x+1)*(count.y+1))
+		var desert := generator.definition.environment_id=="desert"
+		var render_vertices := PackedVector3Array()
+		if desert: render_vertices.resize(vertices.size())
 		for z: int in range(count.y+1):
 			for x: int in range(count.x+1):
 				var px := start.x+x*terrain_cell_size
 				var pz := start.y+z*terrain_cell_size
-				vertices[z*(count.x+1)+x]=Vector3(px,height_at(px,pz),pz)
-		# Preserve every original triangle and its flat normal. Splitting only
-		# changes render bounds, letting the renderer reject off-screen terrain.
+				var index := z*(count.x+1)+x
+				if desert:
+					var frame := nearest(Vector3(px,0,pz))
+					vertices[index] = Vector3(px,_height_for_frame(frame,px,pz),pz)
+					render_vertices[index] = vertices[index]-Vector3.UP*1.3*(1.0-smoothstep(6,15,frame.distance))
+				else:
+					vertices[index] = Vector3(px,height_at(px,pz),pz)
+		if not desert: render_vertices = vertices
 		for cz: int in range(0,count.y,48):
 			for cx: int in range(0,count.x,48):
 				var tool := SurfaceTool.new()
@@ -292,7 +310,7 @@ func _build_terrain() -> void:
 					for x: int in range(cx,mini(cx+48,count.x)):
 						var a := z*(count.x+1)+x
 						var b := a+count.x+1
-						for index: int in [a,a+1,b+1,a,b+1,b]: tool.add_vertex(vertices[index])
+						for index: int in [a,a+1,b+1,a,b+1,b]: tool.add_vertex(render_vertices[index])
 				tool.generate_normals()
 				chunks.append(tool.commit())
 		RallyTerrainGeometryCache.remember(cache_key,{"vertices":vertices,"meshes":chunks})
@@ -381,6 +399,9 @@ func _build_mountain_shoulders() -> void:
 	# The opposite bank stays open so the visible cliff remains a real drop.
 	var builder := SurfaceTool.new()
 	builder.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var talus := {}
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5014
 	var count := 0
 	for i: int in range(route.points.size()-1):
 		var side := generator.definition.mountain_side_at(route.distances[i])
@@ -398,6 +419,19 @@ func _build_mountain_shoulders() -> void:
 				if j>0: p.y=maxf(p.y,rendered_height_at(p.x,p.z)+.025)
 				points.append(p)
 			rows.append(points)
+		var station := route.distances[i]
+		var chunk := floori(station/105.0)
+		if not talus.has(chunk): talus[chunk] = []
+		var density := .54+.35*sin(station*.24)+.23*cos(station*.71)
+		for sample: int in range(ceili(route.spacing*density*4)):
+			var column := rng.randi_range(2,4)
+			var along := rng.randf()
+			var across := rng.randf()
+			var first := rows[0][column].lerp(rows[0][column+1],across)
+			var last := rows[1][column].lerp(rows[1][column+1],across)
+			var radius := .052+pow(rng.randf(),3)*.53*density
+			var axis := Basis(Vector3.UP,rng.randf()*TAU).scaled(Vector3(radius,radius*.84,radius*1.34))
+			talus[chunk].append(Transform3D(axis,first.lerp(last,along)-Vector3.UP*radius*.12))
 		for j: int in range(5):
 			var a: Vector3=rows[0][j]
 			var b: Vector3=rows[1][j]
@@ -407,6 +441,25 @@ func _build_mountain_shoulders() -> void:
 			for vertex: Vector3 in vertices: builder.add_vertex(vertex)
 			count+=6
 	if count==0: return
+	var rubble_mesh := RallySampleMeshes.rock(118)
+	rubble_mesh.surface_set_material(0,_rock_material(.52))
+	for chunk: int in talus:
+		var instances: Array = talus[chunk]
+		if instances.is_empty(): continue
+		var rubble := MultiMeshInstance3D.new()
+		rubble.name = "CliffDebris%d"%chunk
+		rubble.multimesh = MultiMesh.new()
+		rubble.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+		rubble.multimesh.mesh = rubble_mesh
+		rubble.multimesh.instance_count = instances.size()
+		rubble.position = instances[0].origin
+		for index: int in range(instances.size()):
+			var pose: Transform3D = instances[index]
+			pose.origin -= rubble.position
+			rubble.multimesh.set_instance_transform(index,pose)
+		rubble.visibility_range_end = 165
+		rubble.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		dressing.add_child(rubble)
 	builder.generate_normals()
 	var mesh := builder.commit()
 	var visual := MeshInstance3D.new()
@@ -443,7 +496,6 @@ func _build_mountains() -> void:
 		sea.material_override = material
 		dressing.add_child(sea)
 		return
-	# Reuse approved faceted silhouettes, expanding the background around the entire stage.
 	var sample := RallySampleLandscape.new()
 	sample.center = center
 	sample.dressing.free()
@@ -469,7 +521,8 @@ func _build_mountains() -> void:
 func _rock_material(scale_value: float) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader=preload("res://assets/shaders/painted_mountain.gdshader")
-	material.set_shader_parameter("rock_albedo",preload("res://assets/brushline/mountain-rock.png"))
+	material.set_shader_parameter("rock_albedo",preload("res://assets/cinema/rock_face_03_diff.jpg"))
+	material.set_shader_parameter("rock_relief",preload("res://assets/cinema/rock_face_03_nor_gl.jpg"))
 	material.set_shader_parameter("rock_scale",scale_value)
 	return material
 
@@ -496,7 +549,7 @@ func _build_highland_edges() -> void:
 	face.name = "HighlandRidgeOutcrops"
 	face.mesh = rocks.finish()
 	face.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	face.material_override = _rock_material(.10)
+	face.material_override = _rock_material(.22)
 	dressing.add_child(face)
 
 
@@ -532,6 +585,8 @@ func _build_gravel() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 164307
 	var mesh := RallySampleGravel.pebble_mesh()
+	var mineral := mesh.surface_get_material(0) as StandardMaterial3D
+	mineral.albedo_color = Color("9e8a73") if generator.definition.environment_id=="desert" else Color("9a9085")
 	for start: int in range(0,int(route.length)-20,40):
 		if generator.definition.surface_id(start+20) != 1: continue
 		var transforms: Array[Transform3D] = []
@@ -540,7 +595,7 @@ func _build_gravel() -> void:
 			var lateral := rng.randf_range(-2.7,2.7)
 			if absf(absf(lateral)-0.8)<0.28 and rng.randf()<0.75: continue
 			var at := ground_at(s,lateral)+Vector3.UP*0.001
-			var radius := rng.randf_range(0.025,0.055)
+			var radius := rng.randf_range(.012,.039)
 			var basis := route.pose_at(s).basis*Basis(Vector3.UP,rng.randf()*TAU)
 			transforms.append(Transform3D(basis.scaled_local(Vector3(radius,rng.randf_range(0.004,0.014),radius)),at))
 		var mm := MultiMesh.new()
@@ -567,6 +622,7 @@ func _build_gravel() -> void:
 
 
 func _build_guardrails() -> void:
+	var details := ROADSIDE.new()
 	var body := StaticBody3D.new()
 	body.name = "CombinedGuardrails"
 	body.collision_layer = 4
@@ -579,8 +635,7 @@ func _build_guardrails() -> void:
 			var a := ground_at(s,lateral)+Vector3.UP*0.62
 			var b := ground_at(s+4,lateral)+Vector3.UP*0.62
 			var rotation := Basis.looking_at((b-a).normalized()).get_euler()*180/PI
-			var rail := GrayboxGeometry.box(dressing,"Guardrail",Vector3(0.12,0.18,a.distance_to(b)+0.1),(a+b)*0.5,Color("929b8d"),false,rotation)
-			(rail.get_child(0) as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			details.rail(s,a,b,lateral,angle)
 			var collision := CollisionShape3D.new()
 			var shape := BoxShape3D.new()
 			shape.size = Vector3(0.12,0.18,a.distance_to(b)+0.1)
@@ -588,8 +643,7 @@ func _build_guardrails() -> void:
 			collision.position = (a+b)*0.5
 			collision.rotation_degrees = rotation
 			body.add_child(collision)
-			var post := GrayboxGeometry.box(dressing,"RailPost",Vector3(0.11,0.70,0.11),a-Vector3.UP*0.3,Color("5e6b60"))
-			(post.get_child(0) as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	details.finish_rails(dressing)
 	if body.get_child_count()>0:
 		add_child(body)
 		obstacles.append(body)
@@ -610,16 +664,32 @@ func spectator_intrusion(point: Vector3) -> bool:
 func set_quality(low: bool) -> void:
 	for batch: MultiMeshInstance3D in grass_batches: batch.visible = not low
 	for batch: MultiMeshInstance3D in all_batches:
-		if str(batch.name).begins_with("Aggregate"): batch.visible = not low
+		if str(batch.name).begins_with("pine") or str(batch.name).begins_with("umbrella") or str(batch.name).begins_with("rock"):
+			batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if low else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		if str(batch.name).begins_with("Aggregate") or str(batch.name).begins_with("CliffDebris"): batch.visible = not low
 		elif not str(batch.name).begins_with("grass"):
 			batch.visibility_range_end = minf(286,RallySampleDressing.default_visibility(str(batch.name))) if low else RallySampleDressing.default_visibility(str(batch.name))
 
 
 func _theme_ground(material: ShaderMaterial) -> void:
-	material.set_shader_parameter("rock_albedo",preload("res://assets/brushline/mountain-rock.png"))
-	var colors: Array=RallyScreenprintStyle.current().biome_palettes[generator.definition.environment_id]
-	material.set_shader_parameter("grass_dark",colors[0])
-	material.set_shader_parameter("grass_light",colors[1])
+	var biome := generator.definition.environment_id
+	material.set_shader_parameter("alpine_terrain",biome=="highland")
+	material.set_shader_parameter("rock_albedo",preload("res://assets/cinema/rock_face_03_diff.jpg"))
+	material.set_shader_parameter("rock_relief",preload("res://assets/cinema/rock_face_03_nor_gl.jpg"))
+	material.set_shader_parameter("meadow",preload("res://assets/cinema/aerial_grass_rock_diff.jpg"))
+	if biome=="desert":
+		material.set_shader_parameter("verge",preload("res://assets/cinema/gravelly_sand_diff.jpg"))
+		material.set_shader_parameter("verge_normal",preload("res://assets/cinema/gravelly_sand_nor_gl.jpg"))
+	else:
+		material.set_shader_parameter("verge",preload("res://assets/cinema/forest_ground_04_diff.jpg"))
+		material.set_shader_parameter("verge_normal",preload("res://assets/cinema/forest_ground_04_nor_gl.jpg"))
+		var colors: Array = {
+			"coast":[Color("46503b"),Color("a09a5f")],
+			"autumn":[Color("644623"),Color("ad8c4a")],
+			"highland":[Color("35483c"),Color("747143")]
+		}[biome]
+		material.set_shader_parameter("grass_dark",colors[0])
+		material.set_shader_parameter("grass_light",colors[1])
 
 
 func _build_landmarks() -> void:
@@ -656,6 +726,7 @@ func _build_landmarks() -> void:
 		if entry.kind!="stones":
 			mesh.visible=false
 			RallyScreenprintProps.add(root,"lighthouse" if entry.kind=="lighthouse" else "cabin")
+			ROADSIDE.landmark(root,entry.kind=="lighthouse")
 
 
 func rendered_height_at(x: float,z: float) -> float:

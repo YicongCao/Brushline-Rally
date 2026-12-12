@@ -1,10 +1,6 @@
 class_name RallyRedrockScenery
 extends RefCounted
 
-# Redrock Canyon dressing. Geometry is faceted (flat-shaded) and uses the
-# screenprint sandstone shader so cliffs match the vehicles and older props.
-# All solid pieces stay outside the recoverable driving corridor.
-
 const CANYON := Vector2(110,890)
 const RIVERBED := Vector2(2250,2990)
 const ARCH_S := 2740.0
@@ -12,6 +8,8 @@ const ARCH_S := 2740.0
 static func rock_material() -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader=preload("res://assets/shaders/redrock.gdshader")
+	material.set_shader_parameter("rock_albedo",preload("res://assets/cinema/rock_face_03_diff.jpg"))
+	material.set_shader_parameter("rock_relief",preload("res://assets/cinema/rock_face_03_nor_gl.jpg"))
 	return material
 
 
@@ -221,13 +219,11 @@ static func _walls(scene: RallyStageScenery,title: String,span: Vector2,material
 			previous=row
 			s+=5.0
 		if not previous.is_empty(): _cap(tool,previous,route.tangent_at(span.y))
-		tool.generate_normals()
 		var mesh := MeshInstance3D.new()
 		mesh.name="Side%d"%int(side)
-		mesh.mesh=tool.commit()
+		mesh.mesh=_eroded_surface(tool.commit_to_arrays()[Mesh.ARRAY_VERTEX],noise)
 		mesh.material_override=material
-		# Self-shadowing comes from the stepped light bands; the sun still lights the road.
-		mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
 		node.add_child(mesh)
 	if faces.is_empty(): return
 	var body := StaticBody3D.new()
@@ -241,6 +237,35 @@ static func _walls(scene: RallyStageScenery,title: String,span: Vector2,material
 	body.add_child(collider)
 	node.add_child(body)
 	scene.obstacles.append(body)
+
+
+static func _eroded_surface(vertices: PackedVector3Array,noise: FastNoiseLite) -> ArrayMesh:
+	var builder := SurfaceTool.new()
+	builder.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var samples: Dictionary = {}
+	for index: int in range(0,vertices.size(),3):
+		var start := vertices[index]
+		var left := vertices[index+1]
+		var right := vertices[index+2]
+		var previous := PackedVector3Array()
+		for row: int in range(5):
+			var points := PackedVector3Array()
+			for column: int in range(row+1):
+				var point := (start*(4-row)+left*(row-column)+right*column)*.25
+				var cell := (point*1000).round()
+				if not samples.has(cell):
+					var vein := noise.get_noise_3dv(point*Vector3(.38,.11,.38))
+					var split := noise.get_noise_3dv(point*Vector3(.14,.32,.14))
+					var ridge := noise.get_noise_2d(point.x*.27,point.z*.27)
+					samples[cell] = point+Vector3(vein*.66+ridge*.47,split*.81,(ridge-vein)*.59)
+				points.append(samples[cell])
+				if column==0: continue
+				_add(builder,[previous[column-1],points[column-1],points[column]])
+				if column<row: _add(builder,[previous[column-1],points[column],previous[column]])
+			previous = points
+	builder.generate_normals()
+	builder.index()
+	return builder.commit()
 
 
 static func _cap(tool: SurfaceTool,row: Array,facing: Vector3) -> void:
@@ -414,7 +439,7 @@ static func _horizon(scene: RallyStageScenery) -> void:
 		ring.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var painted := ShaderMaterial.new()
 		painted.shader=preload("res://assets/shaders/anime_mountain.gdshader")
-		painted.set_shader_parameter("rock_albedo",preload("res://assets/brushline/mountain-rock.png"))
+		painted.set_shader_parameter("rock_albedo",preload("res://assets/cinema/rock_face_03_diff.jpg"))
 		painted.set_shader_parameter("rock_scale",.012)
 		painted.set_shader_parameter("rock_strength",.30)
 		painted.set_shader_parameter("layer",0.0)

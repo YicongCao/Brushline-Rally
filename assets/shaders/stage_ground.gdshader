@@ -2,171 +2,129 @@ shader_type spatial;
 render_mode diffuse_burley;
 #include "res://assets/shaders/painted_rock.gdshaderinc"
 
-varying vec3 world;
-varying vec4 zone;
 uniform bool road_mesh = false;
 uniform bool desert = false;
+uniform bool alpine_terrain = false;
 uniform float wear_strength = .48;
 uniform sampler2D wear_atlas : source_color, filter_linear_mipmap_anisotropic;
-uniform bool alpine_terrain = false;
+uniform sampler2D loose : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D loose_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D tar : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D tar_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D soil : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D soil_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D verge : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D verge_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D meadow : source_color, filter_linear_mipmap, repeat_enable;
 uniform int mountain_section_count = 0;
 uniform vec3 mountain_sections[4];
-uniform vec3 grass_dark : source_color = vec3(0.60,0.49,0.26);
-uniform vec3 grass_light : source_color = vec3(0.81,0.69,0.40);
+uniform vec3 grass_dark : source_color;
+uniform vec3 grass_light : source_color;
 uniform vec3 film_asphalt : source_color = vec3(0.0);
 uniform float film_wetness = 0.0;
+varying vec3 world;
 
-float hash(vec2 p) {
-	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-	p3 += dot(p3, p3.yzx + 33.33);
-	return fract((p3.x + p3.y) * p3.z);
+float hash(vec2 point) {
+	vec3 seed = fract(vec3(point.xyx)*.1031);
+	seed += dot(seed,seed.yzx+33.33);
+	return fract((seed.x+seed.y)*seed.z);
 }
-float noise(vec2 p) {
-	vec2 i = floor(p), f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
-}
-vec2 cell_point(vec2 id) { return vec2(hash(id),hash(id+vec2(51.3,9.2))); }
 
-vec3 aggregate(vec2 p) {
-	vec2 id = floor(p), f = fract(p);
-	float first = 8.0, second = 8.0, shade = 0.5;
-	for (int y = -1; y <= 1; y++) {
-		for (int x = -1; x <= 1; x++) {
-			vec2 offset = vec2(float(x),float(y));
-			float distance = length(offset+cell_point(id+offset)-f);
-			if (distance < first) { second=first; first=distance; shade=hash(id+offset+12.0); }
-			else { second=min(second,distance); }
-		}
-	}
-	return vec3(first,second-first,shade);
+float noise(vec2 point) {
+	vec2 cell = floor(point);
+	vec2 blend = smoothstep(vec2(0.0),vec2(1.0),fract(point));
+	return mix(mix(hash(cell),hash(cell+vec2(1,0)),blend.x),
+		mix(hash(cell+vec2(0,1)),hash(cell+vec2(1,1)),blend.x),blend.y);
 }
-vec3 wear_sample(vec2 uv,vec2 quadrant) {
- // Safe atlas margins avoid mip bleeding between different surfaces.
- vec2 cell=floor(uv), f=fract(uv);
- f=mix(f,vec2(1.0)-f,step(.5,hash(cell)));
- return texture(wear_atlas,(quadrant+.035+f*.93)*.5).rgb;
+
+vec3 road_normal(vec3 point, vec2 uv, vec3 normal, vec2 slope) {
+	vec3 right = cross(dFdy(point),normal);
+	vec3 up = cross(normal,dFdx(point));
+	vec3 tangent = right*dFdx(uv.x)+up*dFdy(uv.x);
+	vec3 bitangent = right*dFdx(uv.y)+up*dFdy(uv.y);
+	float scale = inversesqrt(max(max(dot(tangent,tangent),dot(bitangent,bitangent)),1e-12));
+	return normalize(normal+(tangent*slope.x-bitangent*slope.y)*scale);
 }
 
 void vertex() {
-	world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	zone = COLOR;
+	world = (MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
 }
+
 void fragment() {
 	if (road_mesh && mountain_section_count>0) {
 		float alpine = 0.0;
-		for (int i=0; i<min(mountain_section_count,4); i++) {
-			vec3 section = mountain_sections[i];
+		for (int index=0; index<min(mountain_section_count,4); index++) {
+			vec3 section = mountain_sections[index];
 			alpine = max(alpine,smoothstep(section.x-35.0,section.x,UV.y)*(1.0-smoothstep(section.y-35.0,section.y,UV.y)));
 		}
-		// Road chunks include a 44 m grass apron in their collision mesh. Hide
-		// its outer visual strips to reveal the alpine slopes, retaining the
-		// entire driveable road and its collision geometry unchanged.
 		if (abs(UV.x)>mix(22.0,UV2.x+3.5,alpine)) { discard; }
 	}
-	float large = noise(world.xz * 0.07);
-	float grit = mix(noise(world.xz * 16.0),0.5,clamp(length(fwidth(world.xz))*12.0,0.0,1.0));
-	float fleck = smoothstep(0.75, 0.93, noise(world.xz * 7.0));
-	vec3 grass = mix(grass_dark,grass_light,large);
-	vec3 earth = mix(vec3(0.26, 0.22, 0.14), vec3(0.39, 0.33, 0.21), noise(world.xz * 0.31));
-	vec3 color = mix(grass, earth, smoothstep(0.44, 0.8, noise(world.xz * 0.11)) * 0.25);
+	vec3 normal = normalize(mat3(INV_VIEW_MATRIX)*NORMAL);
+	vec2 ground_uv = world.xz*.29;
+	float variation = noise(world.xz*.053)*.68+noise(world.xz*.31)*.32;
+	vec3 debris = texture(verge,ground_uv).rgb;
+	vec3 cover = texture(meadow,world.xz*.047).rgb;
+	float coverage = clamp(.36+cover.g*2.2+variation*.32,0.0,1.0);
+	vec3 turf = mix(grass_dark,grass_light,variation)*(.42+cover.g*3.5);
+	vec3 color = mix(debris,turf*(.56+debris.g*3.8),coverage);
+	if (desert) {
+		float ripple = sin(world.x*6.1+world.z*2.2+sin(world.z*.73)*1.7);
+		color = debris*vec3(1.02,1.12,1.28)*(.76+variation*.48+ripple*.042);
+	}
+	vec2 slope = texture(verge_normal,ground_uv).rg*2.0-1.0;
+	vec3 surface_normal = normalize(normal+vec3(slope.x,0.0,-slope.y)*.65);
+	float rough = .91;
+	float spec = .26;
 	if (!road_mesh) {
-		float slope = 1.0-abs((INV_VIEW_MATRIX*vec4(NORMAL,0.0)).y);
-		vec3 rock = mix(vec3(.25,.28,.36),vec3(.43,.46,.54),large);
-		rock = painted_rock(world,normalize((INV_VIEW_MATRIX*vec4(NORMAL,0)).xyz),rock);
-		color = mix(color,rock,smoothstep(.16,.55,slope));
-	}
-	float road_bump = 0.0;
-	float stone_speckle = 1.0;
-	if (road_mesh) {
+		float steep = smoothstep(.045,.32,1.0-abs(normal.y));
+		vec3 rock = painted_rock(world,normal,desert ? vec3(.32,.132,.068) : vec3(.13,.133,.125));
+		color = mix(color,rock,steep);
+		surface_normal = normalize(mix(surface_normal,rock_normal(world*rock_scale,normal,.9),steep));
+	} else {
 		float half_width = UV2.x;
-		float on_road = 1.0 - smoothstep(half_width-0.15, half_width+0.1, abs(UV.x));
-		float shoulder = 1.0 - smoothstep(half_width, half_width+1.2, abs(UV.x));
-		vec3 gravel = mix(vec3(0.24, 0.23, 0.21), vec3(0.50, 0.43, 0.30), large * 0.45 + 0.35);
-		float tracks = exp(-pow((abs(UV.x) - 0.80) * 3.3, 2.0));
-		gravel *= 1.0 - tracks * (0.09 + noise(vec2(UV.y * 0.055, 0.0)) * 0.07);
-		vec3 stones = aggregate(world.xz*8.0);
-		float near_detail = 1.0-smoothstep(0.15,1.1,length(fwidth(world.xz))*8.0);
-		float crown = smoothstep(0.018,0.15,stones.y)*(1.0-smoothstep(0.12,0.55,stones.x));
-		float grain_shade = mix(0.62,1.28,stones.z);
-		gravel *= mix(1.0,grain_shade,near_detail*0.48);
-		gravel *= 1.0-(1.0-smoothstep(0.012,0.055,stones.y))*near_detail*0.05;
-		road_bump = crown*near_detail*on_road;
-		color = mix(color, earth * 1.09, shoulder);
-		// Irregular, compacted edges and dragged material break up the straight join.
-		float worn_s = UV.y+(noise(vec2(UV.x*1.8,UV.y*0.35))-0.5)*4.5+sin(UV.x*3.1)*0.8;
-		float breakup = (noise(vec2(UV.x*1.7,UV.y*.6))-.5)*.18;
-		float mud = clamp(zone.b+breakup*4.0*zone.b*(1.0-zone.b),0.0,1.0);
-		float asphalt = clamp(zone.r+breakup*4.0*zone.r*(1.0-zone.r),0.0,1.0);
-		stone_speckle = mix(1.0,mix(0.15,0.07,asphalt),max(mud,asphalt)*on_road);
-		vec3 mud_color = mix(vec3(0.075,0.044,0.021),vec3(0.17,0.10,0.045),noise(world.xz*0.4));
-		mud_color *= 1.0-tracks*0.25;
-		vec3 tarmac = (film_asphalt.r>0.0 ? film_asphalt : vec3(0.042,0.047,0.051))*(0.9+grit*0.2);
-		float edge_mark = smoothstep(half_width-0.32,half_width-0.25,abs(UV.x))*(1.0-smoothstep(half_width-0.17,half_width-0.10,abs(UV.x)));
-		// Faded paint, repaired asphalt islands and the occasional fine crack.
-		float crack = 1.0-smoothstep(.013,.04,abs(sin(UV.y*.38+noise(world.xz*.6)*5.0+UV.x*1.2)));
-		tarmac *= 1.0-crack*.25;
-		tarmac *= mix(.82,1.16,smoothstep(.35,.7,noise(world.xz*.7)));
-		tarmac = mix(tarmac,vec3(0.56,0.53,0.43),edge_mark*(.45+.55*noise(world.xz*1.4)));
-		gravel = mix(mix(gravel,mud_color,mud),tarmac,asphalt);
-		road_bump *= 1.0-asphalt*0.93;
-		vec2 wear_uv=vec2(UV.x/5.5,UV.y/11.0);
-		vec3 painted=wear_sample(wear_uv,vec2(1,0));
-		painted=mix(painted,wear_sample(wear_uv,vec2(0,1)),mud);
-		painted=mix(painted,wear_sample(wear_uv,vec2(0,0)),asphalt);
-		painted=mix(painted,wear_sample(wear_uv,vec2(1,1)),zone.a*.5);
-		vec2 seam=abs(fract(wear_uv)-.5)*2.0;
-		float patch=(1.0-smoothstep(.78,.99,max(seam.x,seam.y)))*smoothstep(.38,.68,noise(vec2(UV.x*.3,UV.y*.045)));
-		float fade=1.0-smoothstep(35.0,95.0,length(VERTEX));
-		gravel=mix(gravel,painted,patch*wear_strength*fade);
-		color = mix(color, gravel, on_road);
+		float grain = noise(world.xz*3.1);
+		float asphalt = clamp(COLOR.r,0.0,1.0);
+		float mud = clamp(COLOR.b,0.0,1.0);
+		float edge = abs(UV.x)-half_width+(grain-.5)*.29+(variation-.5)*.52;
+		float lane = 1.0-smoothstep(-.12,.22,edge);
+		float drift = (noise(vec2(0.0,UV.y*.046))-.5)*.42;
+		float wheel = abs(abs(UV.x+drift)-.81);
+		float track = 1.0-smoothstep(.05,.37,wheel+(grain-.5)*.12);
+		float polish = track*(.55+.45*noise(UV*vec2(24.0,.55)));
+		vec2 road_uv = UV+vec2(drift*.18,0.0);
+		vec2 gravel_uv = road_uv*.355;
+		vec3 gravel = texture(loose,gravel_uv).rgb;
+		gravel *= desert ? vec3(1.11,1.04,1.0) : vec3(.76,1.10,1.52);
+		if (desert && UV2.y>3.5) gravel = mix(gravel,debris,.68);
+		vec3 dirt = texture(soil,road_uv*.34).rgb*vec3(1.2,1.8,2.55);
+		vec3 tarmac = texture(tar,road_uv*.28).rgb;
+		tarmac *= film_asphalt.r>0.0 ? film_asphalt*11.0 : vec3(.63,.675,.78);
+		float paint = 1.0-smoothstep(.047,.072,abs(abs(UV.x)-half_width+.22));
+		tarmac = mix(tarmac,vec3(.54,.52,.45),paint*clamp(.32+grain*tarmac.g*18.0,0.0,1.0));
+		vec3 road = mix(mix(gravel,dirt,mud),tarmac,asphalt);
+		float flank = smoothstep(half_width-.49,half_width+.08,abs(UV.x));
+		road *= .80+variation*.34+flank*.12-polish*mix(.33,.13,asphalt);
+		vec2 quadrant = mix(mix(vec2(1,0),vec2(0,1),step(.5,mud)),vec2(0),step(.5,asphalt));
+		vec2 wear_uv = fract(road_uv/vec2(5.5,11.0));
+		vec2 border = abs(wear_uv-.5)*2.0;
+		float mask = (1.0-smoothstep(.72,.98,max(border.x,border.y)))*wear_strength;
+		float wear = texture(wear_atlas,(quadrant+.04+wear_uv*.92)*.5).g;
+		road *= mix(1.0,.82+wear*.7,mask);
+		float shoulder = 1.0-smoothstep(.0,1.2,edge);
+		color = mix(mix(color,mix(debris,gravel,.54),shoulder),road,lane);
+		float moisture = max(film_wetness,COLOR.a);
+		float damp = alpine_terrain ? smoothstep(.38,.74,variation*.65+grain*.15+polish*.24) : 0.0;
+		float wet = clamp(max(moisture,damp*.84)+mud*.22,0.0,1.0)*lane;
+		color *= 1.0-wet*.4;
+		rough = mix(.88-polish*.14-asphalt*.10-mud*.24,.14,wet);
+		spec = mix(.30,.55,wet);
+		vec2 bumps = mix(texture(loose_normal,gravel_uv).rg,texture(soil_normal,road_uv*.34).rg,mud);
+		bumps = mix(bumps,texture(tar_normal,road_uv*.28).rg,asphalt)*2.0-1.0;
+		bumps *= (.78-.35*polish-.29*asphalt)*(1.0-.82*wet);
+		surface_normal = normalize(mix(surface_normal,road_normal(world,UV,normal,bumps),lane));
 	}
-	float wet = road_mesh ? clamp(max(zone.a,film_wetness)*(0.75+0.25*noise(world.xz*1.8)),0.0,1.0) : 0.0;
-	color *= 1.0-wet*.35;
-	color *= 0.975 + grit * 0.05;
-	color += vec3(fleck * 0.005 * stone_speckle);
 	ALBEDO = color;
-	float muddy_lane = road_mesh && abs(UV.x)<UV2.x ? clamp(zone.b,0.0,1.0) : 0.0;
-	ROUGHNESS = mix(mix(0.96,0.76,muddy_lane),0.28,wet);
-	SPECULAR = mix(mix(0.08,0.12,muddy_lane),0.38,wet);
-	vec2 bumps = vec2(dFdx(road_bump),dFdy(road_bump));
-	NORMAL_MAP = vec3(vec2(0.5)+clamp(-bumps*0.55,vec2(-0.20),vec2(0.20)) + vec2(grit-0.5)*0.025,1.0);
-	NORMAL_MAP_DEPTH = 0.4;
- if(desert){
-  // Two flat sand inks with red drift patches, wind ripples and dark pebble crust.
-  float ripple=sin(world.x*.9+world.z*.35+sin(world.z*.05)*3.0);
-  float fine=sin(world.x*7.0+world.z*1.8+sin(world.z*.15)*2.0);
-  vec3 sand=mix(vec3(.80,.52,.28),vec3(.91,.67,.39),smoothstep(.38,.62,noise(world.xz*.035)));
-  sand=mix(sand,vec3(.72,.37,.20),smoothstep(.55,.75,noise(world.xz*.018))*.75);
-  sand*=1.0+ripple*.04+fine*.018;
-  float crust=smoothstep(.62,.68,noise(world.xz*1.3))*smoothstep(.45,.7,noise(world.xz*.05));
-  sand=mix(sand,vec3(.40,.21,.13),crust*.55);
-  vec3 desert_color=sand;
-  if(!road_mesh){
-   float slope=1.0-abs((INV_VIEW_MATRIX*vec4(NORMAL,0.0)).y);
-   // Steep dune breaks and the finish escarpment read as layered sandstone.
-   float strata=fract((world.y+sin(world.x*.02)*1.5)/5.5);
-   vec3 cliff=mix(vec3(.62,.27,.16),vec3(.80,.47,.28),step(.5,fract(floor((world.y+sin(world.x*.02)*1.5)/5.5)*.618)));
-   cliff=mix(cliff,vec3(.90,.72,.52),(1.0-smoothstep(.0,.08,strata))*.6);
-   float steep=smoothstep(.14,.34,slope);
-   desert_color=mix(desert_color,cliff,steep);
-   // Sunlit sand bounces warm light into shaded escarpments.
-   EMISSION=cliff*vec3(.30,.16,.11)*steep;
-  } else {
-   float half_width=UV2.x;
-   float on_road=1.0-smoothstep(half_width-.15,half_width+.1,abs(UV.x));
-   float tracks=exp(-pow((abs(UV.x)-.8)*3.0,2.0));
-   vec3 packed=mix(vec3(.50,.29,.17),vec3(.58,.36,.21),noise(world.xz*.4));
-   packed*=1.0-tracks*.30;
-   packed*=1.0+sin(UV.y*1.7+noise(world.xz*.3)*4.0)*.03;
-   // Gravel stretches keep the shared aggregate shading, warmed by red dust.
-   vec3 lane=mix(ALBEDO*vec3(1.16,.96,.80),packed,step(3.5,UV2.y));
-   float berm=smoothstep(half_width-.1,half_width+.5,abs(UV.x))*(1.0-smoothstep(half_width+.8,half_width+1.9,abs(UV.x)));
-   desert_color=mix(sand,lane,on_road);
-   desert_color=mix(desert_color,vec3(.95,.72,.44),berm*.5);
-  }
-  ALBEDO=desert_color;
-  ROUGHNESS=.98;
- }
-
+	NORMAL = mat3(VIEW_MATRIX)*surface_normal;
+	ROUGHNESS = rough;
+	SPECULAR = spec;
 }

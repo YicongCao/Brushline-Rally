@@ -67,6 +67,20 @@ func _run() -> void:
 	check(left[0].is_equal_approx(Vector2(-right[0].x,right[0].y)),"Left and right pacenote tips are exact horizontal mirrors")
 	var hud := RallyHUD.new()
 	root.add_child(hud)
+	var colors: Array[Color] = []
+	for stage_id: String in ["sunset_ridge","sunlit_cape","misty_highlands","redrock_canyon"]:
+		var map := RallyStageRoute.new()
+		map.build(RallyContentCatalog.stage(stage_id))
+		hud.set_route(map)
+		check(not colors.has(hud.accent) and hud.accent!=RallyHUD.PAPER,stage_id+" has its own instrument color")
+		check(hud.accent.srgb_to_linear().get_luminance()>.39 and hud.accent not in [RallyHUD.RED,RallyHUD.AMBER],stage_id+" keeps the gear readable and warning colors distinct")
+		colors.append(hud.accent)
+	hud.set_route(route)
+	check(hud.accent==colors[0],"Selecting the first stage again restores its HUD accent")
+	var idle := hud._aid_frame(RallyHUD.PAPER,false)
+	var active := hud._aid_frame(RallyHUD.AMBER,true)
+	check(idle.bg_color.a<.3 and idle.border_color.a<.5,"Idle driver aids let the scenery show through")
+	check(active.bg_color==RallyHUD.AMBER and active.border_color==active.bg_color,"Intervening aids keep their opaque warning color")
 	hud.model={"phase":RallyStageSession.Phase.RUNNING,"speed":0,"recovery_hint":true,"recovery_reason":"车辆受困"}
 	hud._process(.25)
 	check(hud.recovery_alpha==1 and hud.hint_alpha==1,"Stopped hint and recovery card fade into view")

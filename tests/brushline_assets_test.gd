@@ -21,9 +21,30 @@ func _run() -> void:
 			check(arm!=null and arm.get_child_count()>0,kind+" has an animated shoulder and connected hand/flag")
 		prop.free()
 	for id: String in RallyContentCatalog.VEHICLES:
-		var car := RallyVehicleAppearance.build(RallyContentCatalog.vehicle(id))
+		var definition := RallyContentCatalog.vehicle(id)
+		var car := RallyVehicleAppearance.build(definition)
 		root.add_child(car)
-		check(car.find_children("BrakeLamp*","MeshInstance3D",true,false).size()>=3,id+" retains emissive rear lenses at all LODs")
+		var duplicate := RallyVehicleAppearance.build(definition)
+		for label: String in ["UndertrayAndSeals","FastenersAndVents","LensElements"]:
+			var part := car.get_node("LOD0/"+label) as MeshInstance3D
+			check(part.visibility_range_end==definition.appearance.lod_distances.x and part.mesh==duplicate.get_node("LOD0/"+label).mesh,id+" shares close-up geometry for "+label)
+		duplicate.free()
+		check(car.find_children("*","CollisionObject3D",true,false).is_empty(),id+" new body details do not introduce collision")
+		check(RallyWheelMeshes.aero_rim(id)==RallyWheelMeshes.aero_rim(id),id+" reuses the vehicle's alloy rim mesh")
+		var lights := preload("res://scripts/presentation/brake_lights.gd").new()
+		lights.mount(car)
+		for level: int in range(3):
+			var lens := car.get_node("LOD%d"%level).find_child("BrakeLamp*",true,false) as MeshInstance3D
+			check(lens!=null and lens.material_override==lights.material,id+" updates the active rear lens at LOD%d"%level)
+		check(lights.spots.size()==2 and lights.spots[0].position.x<0 and lights.spots[1].position.x>0,id+" locates both flares on opposite sides")
+		lights.update(.15,true)
+		var light_brake := lights.material.emission_energy_multiplier
+		lights.update(1,true)
+		check(lights.material.emission_energy_multiplier>light_brake and lights.spots.all(func(spot: MeshInstance3D): return spot.visible),id+" pedal pressure drives lens intensity and glare")
+		lights.update(1,false)
+		check(lights.spots.all(func(spot: MeshInstance3D): return not spot.visible) and lights.lamps.all(func(lamp: OmniLight3D): return lamp.visible and lamp.light_cull_mask==32),id+" disabling glare keeps road spill")
+		lights.update(0,true)
+		check(lights.material.emission_energy_multiplier<1 and not lights.lamps[0].visible and not lights.spots[0].visible,id+" releasing the pedal clears spill and glare")
 		car.free()
 	for path: String in ["wordmark.svg","icon.svg","banner.png","stage-artbook.png","car-artbook.png","road-wear.png"]:
 		check(load("res://assets/brushline/"+path) is Texture2D,path+" imports without external dependencies")

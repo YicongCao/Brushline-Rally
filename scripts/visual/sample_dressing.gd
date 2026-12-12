@@ -1,7 +1,9 @@
 class_name RallySampleDressing
 extends RefCounted
 
+const ROADSIDE := preload("res://scripts/visual/roadside_details.gd")
 const BATCH_LENGTH := 160.0
+const GRASS_BATCH_LENGTH := 68.0
 const VISIBILITY_SCALE := 1.30
 const TREE_SWITCH := 180.0*VISIBILITY_SCALE
 const TREE_FADE := 16.0
@@ -33,19 +35,27 @@ func build_range(landscape: Node3D, start: float, end: float, density: float = 1
 	if mesh_library.has(biome):
 		meshes=mesh_library[biome].duplicate()
 	else:
-		meshes["shadow_pine"] = RallySampleMeshes.tree_shadow(false)
-		meshes["shadow_umbrella"] = RallySampleMeshes.tree_shadow(true)
 		for variant: int in range(3):
-			meshes["pine%d"%variant] = RallySampleMeshes.pine(variant*39+1,false)
-			meshes["umbrella%d"%variant] = RallySampleMeshes.pine(variant*19+2,true)
+			if biome!="desert":
+				meshes["pine%d"%variant] = RallySampleMeshes.tree(variant,false,biome)
+				meshes["umbrella%d"%variant] = RallySampleMeshes.tree(variant,true,biome)
+				meshes["far_pine%d"%variant] = _distant_tree(variant,false)
+				meshes["far_umbrella%d"%variant] = _distant_tree(variant,true)
 			meshes["rock%d"%variant] = RallySampleMeshes.rock(variant+30)
 			meshes["shrub%d"%variant] = RallySampleMeshes.shrub(variant+50)
 			meshes["grass%d"%variant] = RallySampleMeshes.grass(variant+70)
-			meshes["far_pine%d"%variant] = _distant_tree(variant,false)
-			meshes["far_umbrella%d"%variant] = _distant_tree(variant,true)
 		if biome!="autumn":
 			for key: String in meshes:
-				if not key.begins_with("shadow"): meshes[key] = _biome_mesh(meshes[key],key.trim_prefix("far_"))
+				if key.begins_with("pine") or key.begins_with("umbrella"): continue
+				meshes[key] = _biome_mesh(meshes[key],key.trim_prefix("far_"))
+		var stone := ShaderMaterial.new()
+		stone.shader = preload("res://assets/shaders/painted_mountain.gdshader")
+		stone.set_shader_parameter("rock_albedo",preload("res://assets/cinema/rock_face_03_diff.jpg"))
+		stone.set_shader_parameter("rock_relief",preload("res://assets/cinema/rock_face_03_nor_gl.jpg"))
+		stone.set_shader_parameter("rock_scale",.46)
+		if biome=="desert": stone = RallyRedrockScenery.rock_material()
+		for variant: int in range(3):
+			meshes["rock%d"%variant].surface_set_material(0,stone)
 		mesh_library[biome]=meshes.duplicate()
 	var plan_key := ""
 	if landscape is RallyStageScenery:
@@ -91,7 +101,7 @@ func build_range(landscape: Node3D, start: float, end: float, density: float = 1
 
 func place(kind: String, s: float, lateral: float, scale_factor: float) -> void:
 	var key := kind+str(rng.randi_range(0,2))
-	var chunk := int((s-range_start)/(40.0 if kind=="grass" else BATCH_LENGTH))
+	var chunk := int((s-range_start)/(GRASS_BATCH_LENGTH if kind=="grass" else BATCH_LENGTH))
 	var batch_key := "%s_%d" % [key,chunk]
 	if not batches.has(batch_key): batches[batch_key] = {"mesh":key,"transforms":[],"colors":[]}
 	var point: Vector3 = land.ground_at(s,lateral)
@@ -105,6 +115,7 @@ func place(kind: String, s: float, lateral: float, scale_factor: float) -> void:
 func _flush() -> void:
 	for key: String in batches:
 		var batch: Dictionary = batches[key]
+		if batch.transforms.is_empty(): continue
 		var multimesh := MultiMesh.new()
 		multimesh.transform_format = MultiMesh.TRANSFORM_3D
 		multimesh.use_colors = true
@@ -112,7 +123,7 @@ func _flush() -> void:
 		multimesh.instance_count = batch.transforms.size()
 		var center := Vector3.ZERO
 		for transform: Transform3D in batch.transforms: center += transform.origin
-		if not batch.transforms.is_empty(): center /= batch.transforms.size()
+		center /= batch.transforms.size()
 		for i: int in range(multimesh.instance_count):
 			var local: Transform3D = batch.transforms[i]
 			local.origin -= center
@@ -126,7 +137,7 @@ func _flush() -> void:
 		instance.visibility_range_end_margin = 15*VISIBILITY_SCALE
 		instance.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 		var tree := key.begins_with("pine") or key.begins_with("umbrella")
-		if tree or key.begins_with("grass") or key.begins_with("shrub") or key.begins_with("rock"):
+		if key.begins_with("grass") or key.begins_with("shrub"):
 			instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		land.dressing.add_child(instance)
 		if tree:
@@ -150,26 +161,11 @@ func _flush() -> void:
 			distant.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 			distant.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			land.dressing.add_child(distant)
-			var shadow_multimesh := MultiMesh.new()
-			shadow_multimesh.transform_format = MultiMesh.TRANSFORM_3D
-			shadow_multimesh.mesh = meshes["shadow_umbrella" if key.begins_with("umbrella") else "shadow_pine"]
-			shadow_multimesh.instance_count = multimesh.instance_count
-			for i: int in range(multimesh.instance_count):
-				shadow_multimesh.set_instance_transform(i,multimesh.get_instance_transform(i))
-			var shadow := MultiMeshInstance3D.new()
-			shadow.name = "shadow_"+key
-			shadow.position = center
-			shadow.multimesh = shadow_multimesh
-			shadow.visibility_range_end = 210*VISIBILITY_SCALE
-			shadow.visibility_range_end_margin = 15*VISIBILITY_SCALE
-			shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
-			land.dressing.add_child(shadow)
 
 
 static func default_visibility(key: String) -> float:
 	if key.begins_with("far_"): return 360*VISIBILITY_SCALE
 	if key.begins_with("pine") or key.begins_with("umbrella"): return 180*VISIBILITY_SCALE
-	if key.begins_with("shadow_"): return 210*VISIBILITY_SCALE
 	if key.begins_with("grass"): return 105*VISIBILITY_SCALE
 	if key.begins_with("shrub"): return 180*VISIBILITY_SCALE
 	if key.begins_with("rock"): return 220*VISIBILITY_SCALE
@@ -180,34 +176,27 @@ func _spectators(station: float) -> void:
 	var people := Node3D.new()
 	people.name = "Spectators"
 	land.dressing.add_child(people)
+	var platform := PackedVector3Array()
+	if biome=="highland" and land is RallyStageScenery and land.generator.definition.mountain_side_at(station)<-.1:
+		platform = ROADSIDE.lookout(land,station,people)
 	for i: int in range(7):
 		var s := station+i*1.7
-		var at: Vector3 = land.ground_at(s,7.5+(i%2)*1.0)
-		var builder := RallySampleMeshes.new()
-		var shirt: Color = [Color("d2763f"),Color("3a6068"),Color("dfd7b3"),Color("9b4b3f")][i%4]
-		builder.cone(0.19,0.23,0.57,Vector3(0,1.02,0),shirt,6)
-		builder.ellipsoid(Vector3(0.14,0.18,0.14),Vector3(0,1.49,0),Color("c89870"))
-		for side: float in [-1,1]:
-			builder.beam(Vector3(side*0.12,0.78,0),Vector3(side*0.15,0.12,0),0.08,Color("35424a"))
-			builder.box(Vector3(0.15,0.1,0.27),Vector3(side*0.15,0.07,-0.05),Color("282d2c"))
-		builder.beam(Vector3(-0.23,1.22,0),Vector3(-0.30,0.83,-0.07),0.065,shirt)
+		var parts := ROADSIDE.spectator((i+int(station))%7)
 		var figure := MeshInstance3D.new()
-		figure.mesh = builder.finish()
-		figure.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		figure.position = at
-		figure.rotation.y = atan2(-land.route.rights[land.route.index_at(s)].x,-land.route.rights[land.route.index_at(s)].z)
+		figure.mesh = parts[0]
+		figure.visibility_range_end = 225
+		figure.position = platform[i] if not platform.is_empty() else land.ground_at(s,7.5+(i%2)*1.0)
+		figure.scale = Vector3.ONE*(.972+.073*sin(s*8.64))
+		var facing: Vector3 = -land.route.rights[land.route.index_at(s)]
+		figure.rotation.y = atan2(facing.x,facing.z)+.23*sin(s)
 		people.add_child(figure)
-		var arm := Node3D.new()
-		arm.position = Vector3(0.22,1.22,0)
+		var arm := MeshInstance3D.new()
+		arm.mesh = parts[1]
+		arm.position = Vector3(.221,1.334,0)
+		arm.visibility_range_end = 225
 		figure.add_child(arm)
-		var arm_builder := RallySampleMeshes.new()
-		arm_builder.beam(Vector3.ZERO,Vector3(0.2,0.43,0),0.065,shirt)
-		arm_builder.ellipsoid(Vector3(0.065,0.085,0.065),Vector3(0.2,0.45,0),Color("c89870"))
-		var mesh := MeshInstance3D.new()
-		mesh.mesh = arm_builder.finish()
-		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		arm.add_child(mesh)
 		animated_arms.append(arm)
+	if not platform.is_empty(): return
 	# Visible rope separates the spectator sample from the driving corridor.
 	var fence := RallySampleMeshes.new()
 	var previous := Vector3.ZERO
@@ -241,14 +230,14 @@ func _road_signs() -> void:
 func _biome_mesh(source: ArrayMesh,kind: String) -> ArrayMesh:
 	var arrays := source.surface_get_arrays(0)
 	var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
-	var palette := {"pine":Color("2e5148"),"umbrella":Color("68825a"),"rock":Color("7f94a5"),"shrub":Color("737c50"),"grass":Color("c5c083")}
-	if biome=="coast": palette = {"pine":Color("315f4a"),"umbrella":Color("4e7250"),"rock":Color("dfdbc4"),"shrub":Color("7b8a5a"),"grass":Color("cbc486")}
-	if biome=="desert": palette = {"pine":Color("4f6a4c"),"umbrella":Color("6d7f55"),"rock":Color("b85a35"),"shrub":Color("5f8f4e"),"grass":Color("ddb260")}
+	var palette := {"pine":Color("354836"),"umbrella":Color("51664b"),"rock":Color("78817a"),"shrub":Color("536041"),"grass":Color("777842")}
+	if biome=="coast": palette = {"pine":Color("344b36"),"umbrella":Color("526940"),"rock":Color("9c9079"),"shrub":Color("516441"),"grass":Color("a99d58")}
+	if biome=="desert": palette = {"rock":Color("994d30"),"shrub":Color("68653c"),"grass":Color("b49050")}
 	var base := Color.WHITE
 	for key: String in palette:
 		if kind.begins_with(key): base = palette[key].srgb_to_linear()
 	for i: int in range(colors.size()):
-		var shade := clampf(colors[i].get_luminance()*1.5+.40,.40,1.2)
+		var shade := clampf(colors[i].get_luminance()*2.2+.17,.19,1.2)
 		colors[i] = Color(base.r*shade,base.g*shade,base.b*shade)
 	arrays[Mesh.ARRAY_COLOR] = colors
 	var mesh := ArrayMesh.new()
@@ -260,9 +249,11 @@ func _biome_mesh(source: ArrayMesh,kind: String) -> ArrayMesh:
 static func _distant_tree(variant: int, broadleaf: bool) -> ArrayMesh:
 	# The same placement transforms and collision remain; only distant drawing is simplified.
 	var builder := RallySampleMeshes.new()
+	builder.tool.set_uv(Vector2(-1,0))
 	builder.cone(.19,.045,7.4,Vector3(0,3.7,0),Color("685047"),5)
+	builder.tool.set_uv(Vector2.ZERO)
 	if broadleaf:
-		var color: Color = [Color("e97428"),Color("d7a833"),Color("cb533f")][variant]
+		var color: Color = [Color("a45326"),Color("bc8531"),Color("944029")][variant]
 		for i: int in range(13):
 			var angle := i*2.39996
 			var center := Vector3(cos(angle)*1.2,5.5+(i%4)*.44,sin(angle)*1.2)
@@ -270,7 +261,16 @@ static func _distant_tree(variant: int, broadleaf: bool) -> ArrayMesh:
 			for face: Vector3i in [Vector3i(0,2,4),Vector3i(0,4,3),Vector3i(0,3,5),Vector3i(0,5,2),Vector3i(1,4,2),Vector3i(1,3,4),Vector3i(1,5,3),Vector3i(1,2,5)]:
 				builder.triangle(vertices[face.x],vertices[face.y],vertices[face.z],color.darkened((i%3)*.035))
 	else:
-		var color: Color = [Color("397b56"),Color("356c68"),Color("cfaa35")][variant]
-		for tier: int in range(10):
-			builder.cone(2.05-tier*.19,0,1.65,Vector3(0,2.0+tier*.61,0),color.lightened((tier%3)*.025),7)
-	return builder.finish()
+		var color: Color = [Color("405135"),Color("344335"),Color("465538")][variant]
+		var height := 10.6+variant*1.2
+		for tier: int in range(64):
+			var fraction := tier/64.0
+			var radial := Vector3.RIGHT.rotated(Vector3.UP,tier*2.4)
+			var base := Vector3.UP*lerpf(1.8+variant*.46,height,fraction)
+			var reach := (.88+.12*sin(tier*5.1))*2.6*pow(1-fraction,.70)
+			var tip := base+radial*reach+Vector3.UP*(fraction*1.51-.66)
+			var span := radial.cross(Vector3.UP).rotated(radial,.78 if tier%2 else -.78)
+			builder._spray(base,tip,span*(.16+reach*.76),color.lightened((tier%3)*.025))
+	var mesh := builder.finish()
+	mesh.surface_set_material(0,RallySampleMeshes.foliage_material(false))
+	return mesh

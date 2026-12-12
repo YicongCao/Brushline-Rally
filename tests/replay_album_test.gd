@@ -33,7 +33,17 @@ func _run() -> void:
 	check(not scene.ghost.visible,"Overlapping ghost fades to protect the driver's view")
 	check(restored.load_ghost(RallyContentCatalog.challenge(app.chosen_stage,"F160")).is_empty(),"Another car cannot load this record")
 	check(restored.load_ghost(RallyContentCatalog.challenge(app.chosen_stage,"R200",1)).is_empty(),"Another horsepower specification cannot load this record")
+	scene.vehicle.command.brake = 0
+	scene.trajectory.capture(0,scene.vehicle)
+	scene.vehicle.command.brake = 1
+	scene.trajectory.capture(.1,scene.vehicle)
+	var playback: Dictionary = scene.trajectory.replay_payload(scene.challenge.key(),.1)
+	check(is_equal_approx(RallyGhostRecording.sample(playback,.05).brake,.5),"Instant replay interpolates actual brake input at the frame time")
+	check(not scene.trajectory.payload(scene.challenge.key(),.1).has("brake_samples") and RallyGhostRecording.sample(stored,1).brake==0,"Persisted ghosts retain the v1 frame format without synthetic braking")
+	scene.trajectory.reset()
+	check(scene.trajectory.brake_samples.is_empty(),"Restart clears braking history")
 	scene.trajectory.frames = frames
+	for frame: Array in frames: scene.trajectory.brake_samples.append(.85 if frame[0]<2 else 0.0)
 	scene.trajectory.gaps = [[2.0,4.0]]
 	scene.session.phase = RallyStageSession.Phase.FINISHED
 	result.outcome = outcome
@@ -42,6 +52,7 @@ func _run() -> void:
 	check(scene.feedback.is_paused and scene.feedback.engine_layers.values().all(func(player: AudioStreamPlayer): return not player.playing or player.stream_paused),"Replay suspends the live engine loops and wheel feedback")
 	check(app.ui.find_children("*","RallyRecordConfetti",true,false).size()==1,"A saved personal record triggers its title confetti")
 	check(scene.replay.actor.physics_interpolation_mode==Node.PHYSICS_INTERPOLATION_MODE_OFF,"Render-time replay cannot receive a second physics interpolation pass")
+	check(scene.replay.brake_lights.material!=scene.presentation.car_style.brake_material and scene.replay.brake_lights.material.emission_energy_multiplier>1,"Replay owns independent illuminated brake lenses")
 	var frozen: Transform3D = scene.vehicle.transform
 	var cameras: Array[Vector3] = []
 	for mode: int in range(4):
@@ -62,6 +73,7 @@ func _run() -> void:
 	check(not scene.replay.actor.visible and scene.replay.snap,"Recovery penalty gap hides replay car without interpolating a teleport")
 	scene.replay.seek(4.5)
 	check(scene.replay.actor.visible,"Car reappears after recovery gap")
+	check(scene.replay.brake_lights.material.emission_energy_multiplier<1 and not scene.replay.brake_lights.spots[0].visible,"Seeking past braking clears the rear glare")
 	scene.replay.playing = false
 	var stopped: float = scene.replay.clock
 	await process_frame
@@ -82,6 +94,7 @@ func _run() -> void:
 	check(app.screen=="results" and app.ui.visible and root.gui_get_focus_owner()!=null,"Controller cancel leaves immersive replay and restores result focus")
 	app.retry()
 	check(app.screen=="race" and not paused and scene.replay==null and scene.vehicle.visible,"Retry removes replay and restores actual driving")
+	check(scene.presentation.car_style.brake_lights.spots[0].is_inside_tree(),"Retry leaves both live lamp mounts attached")
 	await app.leave_race()
 	await process_frame
 	var album := RallyPhotoAlbum.new()

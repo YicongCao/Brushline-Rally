@@ -113,7 +113,7 @@ func render(shot: Dictionary,clock: float,dt: float,cut: bool = false) -> Array:
 		if actor.get_child_count()==0:
 			actor.build(scene.challenge.vehicle,record,false)
 			if not look.is_empty(): RallyReferenceLook.paint_actor(actor.get_child(0),look)
-			scene.presentation.car_style._bind_lamps(actor.get_child(0))
+			scene.presentation.car_style.brake_lights.mount(actor.get_child(0))
 			RallyVehiclePlate.attach(actor.get_child(0),scene.challenge.vehicle,"BRUSHLINE")
 		else: actor.recording=record
 		surface_fx.clear()

@@ -8,6 +8,7 @@ const MAX_FRAMES := 108000
 # then four suspension lengths. Recovery gaps use the same score clock.
 const FRAME_SIZE := 17
 var frames: Array = []
+var brake_samples := PackedFloat32Array()
 var gaps: Array = []
 var next_sample: float = 0
 var overflowed: bool = false
@@ -16,6 +17,7 @@ var unwrapped_spins: bool = true
 
 func reset() -> void:
 	frames.clear()
+	brake_samples.clear()
 	gaps.clear()
 	next_sample = 0
 	overflowed = false
@@ -38,6 +40,7 @@ func capture(time: float,car: RallyVehicle,force: bool = false) -> void:
 		frame.append(spin)
 	for wheel: RallyWheelState in car.wheels: frame.append(wheel.length)
 	frames.append(frame)
+	brake_samples.append(car.command.brake)
 	next_sample = time+SAMPLE_INTERVAL
 
 
@@ -49,6 +52,12 @@ func recovery(start: float,end: float) -> void:
 
 func payload(key: String,duration: float) -> Dictionary:
 	return {"version":VERSION,"key":key,"duration":duration,"frames":frames.duplicate(true),"gaps":gaps.duplicate(true),"unwrapped_spins":unwrapped_spins,"complete":not overflowed}
+
+
+func replay_payload(key: String,duration: float) -> Dictionary:
+	var data := payload(key,duration)
+	if brake_samples.size()==frames.size(): data.brake_samples = brake_samples.duplicate()
+	return data
 
 
 static func valid(value: Variant,key: String) -> bool:
@@ -118,7 +127,11 @@ static func sample(recording: Dictionary,time: float) -> Dictionary:
 	var t2 := weight*weight
 	var t3 := t2*weight
 	var position := pa*(2*t3-3*t2+1)+velocity_a*span*(t3-2*t2+weight)+pb*(-2*t3+3*t2)+velocity_b*span*(t3-t2)
-	return {"pose":Transform3D(Basis(qa.slerp(qb,weight)),position),"steer":lerpf(float(a[8]),float(b[8]),weight),"spins":spins,"lengths":lengths}
+	var brake := 0.0
+	var pressures: Variant = recording.get("brake_samples")
+	if pressures is PackedFloat32Array and pressures.size()==samples.size():
+		brake = lerpf(pressures[low],pressures[high],weight)
+	return {"pose":Transform3D(Basis(qa.slerp(qb,weight)),position),"steer":lerpf(float(a[8]),float(b[8]),weight),"spins":spins,"lengths":lengths,"brake":brake}
 
 
 static func _continuous(recording: Dictionary,start: float,end: float) -> bool:

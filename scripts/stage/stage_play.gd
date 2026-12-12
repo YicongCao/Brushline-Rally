@@ -334,7 +334,7 @@ func _apply_preferences() -> void:
 	vehicle.visual_deformation_gain = preferences.values.tire_visual_gain
 	presentation.flare.enabled = preferences.values.lens_flare
 	presentation.scenery.set_quality(preferences.values.low_detail)
-	presentation.environment.ssao_enabled = false
+	presentation.set_quality(preferences.values.low_detail)
 
 
 func _setting_changed(key: String,value: Variant) -> void:

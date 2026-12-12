@@ -4,6 +4,7 @@ extends Node
 const CAMERA_NAMES := ["电视跟随","直升机","追尾","侧面跟随"]
 var scene: Node3D
 var actor := RallyGhostPlayer.new()
+var brake_lights := preload("res://scripts/presentation/brake_lights.gd").new()
 var recording: Dictionary = {}
 var clock: float = 0
 var duration: float = 0
@@ -39,6 +40,8 @@ func begin(owner_scene: Node3D,data: Dictionary,plate: String) -> bool:
 	actor.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	scene.camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	actor.build(scene.challenge.vehicle,recording,false)
+	brake_lights.enhanced = scene.presentation.car_style.brake_lights.enhanced
+	brake_lights.mount(actor.get_child(0))
 	RallyVehiclePlate.attach(actor.get_child(0),scene.challenge.vehicle,plate)
 	streaks.build(scene,scene.challenge.vehicle.body_size,scene.challenge.vehicle.vehicle_id,actor.get_child(0))
 	streaks.visual.name = "ReplayTailStreaks"
@@ -141,6 +144,7 @@ func _render(dt: float) -> void:
 	if scene.camera.global_position.distance_squared_to(framed_target)>.01: scene.camera.look_at(framed_target)
 	snap = false
 	var sample := RallyGhostRecording.sample(recording,clock)
+	brake_lights.update(sample.brake,scene.presentation.flare.enabled)
 	var future_time := minf(duration,clock+.04)
 	var previous_time := maxf(float(recording.frames[0][0]),clock-.04)
 	var future := RallyGhostRecording.sample(recording,future_time)

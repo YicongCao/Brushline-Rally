@@ -3,6 +3,7 @@ extends RefCounted
 
 static var tires: Dictionary = {}
 static var rim: ArrayMesh
+static var rims: Dictionary = {}
 
 # Local Y is the axle, matching the existing tire deformation/spin transform.
 static func tire(radius: float,compound: String = "stock") -> ArrayMesh:
@@ -10,6 +11,7 @@ static func tire(radius: float,compound: String = "stock") -> ArrayMesh:
 	if tires.has(key): return tires[key]
 	var authored := authored_mesh("wheel_tire")
 	if authored!=null and is_equal_approx(radius,.34) and compound=="stock":
+		_rubber_finish(authored)
 		tires[key]=authored
 		return authored
 	var b := RallySampleMeshes.new()
@@ -37,8 +39,18 @@ static func tire(radius: float,compound: String = "stock") -> ArrayMesh:
 			var angle := i*TAU/22
 			b.box(Vector3(.043,.012,.021),Vector3(cos(angle)*radius*.84,side*.105,sin(angle)*radius*.84),Color("353c37"),Vector3(0,-angle,0))
 	var mesh := b.finish()
+	_rubber_finish(mesh)
 	tires[key]=mesh
 	return mesh
+
+
+static func _rubber_finish(mesh: ArrayMesh) -> void:
+	var rubber := StandardMaterial3D.new()
+	rubber.vertex_color_use_as_albedo = true
+	rubber.albedo_color = Color("c1bec0")
+	rubber.roughness = .8
+	rubber.metallic_specular = .26
+	mesh.surface_set_material(0,rubber)
 
 static func five_spoke() -> ArrayMesh:
 	if rim!=null: return rim
@@ -63,85 +75,73 @@ static func five_spoke() -> ArrayMesh:
 	rim=b.finish()
 	return rim
 
-# High-fidelity five-twin-spoke aero rim for the P7, smooth shaded; local Y is the axle.
-static var hifi_rim: ArrayMesh
-static func aero_rim() -> ArrayMesh:
-	if hifi_rim!=null: return hifi_rim
-	var tool := SurfaceTool.new()
-	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var silver := Color("c9cfd2").srgb_to_linear()
-	var dark := Color("2c3134").srgb_to_linear()
-	var caliper := Color("d0412f").srgb_to_linear()
-	var segments := 96
-	# Outer lip and barrel: a lathe profile (radius, axial offset).
-	var lathe := [Vector2(.215,.010),Vector2(.222,.018),Vector2(.226,.030),Vector2(.222,.040),Vector2(.205,.044),Vector2(.200,-.06)]
-	for i: int in range(segments):
-		var a0 := TAU*i/segments
-		var a1 := TAU*(i+1)/segments
-		for k: int in range(lathe.size()-1):
-			var p0: Vector2=lathe[k]
-			var p1: Vector2=lathe[k+1]
-			var color := silver if k<4 else dark
-			var quad := [Vector3(cos(a0)*p0.x,p0.y,sin(a0)*p0.x),Vector3(cos(a1)*p0.x,p0.y,sin(a1)*p0.x),Vector3(cos(a1)*p1.x,p1.y,sin(a1)*p1.x),Vector3(cos(a0)*p1.x,p1.y,sin(a0)*p1.x)]
-			for index: int in [0,2,1,0,3,2]:
-				tool.set_color(color)
-				tool.add_vertex(quad[index])
-	# Ten twisted spokes in five pairs, each a tapered swept blade with a raised ridge.
-	for spoke: int in range(10):
-		var base := TAU*(spoke/2)/5
-		var rows: Array=[]
-		for r: int in range(9):
-			var t := r/8.0
-			var radius := lerpf(.055,.205,t)
-			# Twin spokes stay a constant ~34 mm apart (not converging), with a gentle sweep.
-			var offset := (.022 if spoke%2 else -.022)/radius
-			var twist := base+offset+t*.18
-			var half := lerpf(.012,.010,t)
-			var ridge := lerpf(.040,.026,t)
-			var row: Array=[]
-			for c: int in range(5):
-				var u := (c/4.0)*2-1
-				var angle := twist+u*half/radius
-				var height := ridge*(1-u*u*.65)+.004
-				row.append(Vector3(cos(angle)*radius,height,sin(angle)*radius))
-			rows.append(row)
-		for r: int in range(8):
-			for c: int in range(4):
-				var q := [rows[r][c],rows[r][c+1],rows[r+1][c+1],rows[r+1][c]]
-				for index: int in [0,2,1,0,3,2]:
-					tool.set_color(silver)
-					tool.add_vertex(q[index])
-	# Centre cap, dark brake disc and red caliper behind the spokes.
-	for i: int in range(segments):
-		var a0 := TAU*i/segments
-		var a1 := TAU*(i+1)/segments
-		for ring: Array in [[0.0,.058,.046,.040,silver],[.06,.19,-.03,-.03,dark]]:
-			var r0: float=ring[0]
-			var r1: float=ring[1]
-			var y0: float=ring[2]
-			var y1: float=ring[3]
-			var q := [Vector3(cos(a0)*r0,y0,sin(a0)*r0),Vector3(cos(a1)*r0,y0,sin(a1)*r0),Vector3(cos(a1)*r1,y1,sin(a1)*r1),Vector3(cos(a0)*r1,y1,sin(a0)*r1)]
-			for index: int in [0,2,1,0,3,2]:
-				tool.set_color(ring[4])
-				tool.add_vertex(q[index])
-	# Caliper block sits behind the spokes at the rear of the disc.
-	var caliper_box := BoxMesh.new()
-	caliper_box.size=Vector3(.09,.03,.13)
-	var data := caliper_box.get_mesh_arrays()
-	var vertices: PackedVector3Array=data[Mesh.ARRAY_VERTEX]
-	var indices: PackedInt32Array=data[Mesh.ARRAY_INDEX]
-	for index: int in indices:
-		tool.set_color(caliper)
-		tool.add_vertex(vertices[index]+Vector3(.15,-.02,0))
-	tool.generate_normals()
-	hifi_rim=tool.commit()
+static func aero_rim(vehicle_id: String = "P7") -> ArrayMesh:
+	if rims.has(vehicle_id): return rims[vehicle_id]
+	var builder := RallySampleMeshes.new()
+	var alloy := Color("e4e0d8")
+	if vehicle_id=="WRX": alloy = Color("efbe63")
+	if vehicle_id in ["P7","I20"]: alloy = Color("a5afb7")
+	var iron := Color("45494c")
+	var finish := Color("d5d8da")
+	var profile := [Vector2(.235,-.046),Vector2(.233,-.017),Vector2(.225,-.006),
+		Vector2(.211,-.006),Vector2(.203,-.017),Vector2(.201,-.104)]
+	for segment: int in range(64):
+		var axis := Vector3.RIGHT.rotated(Vector3.UP,segment*TAU/64)
+		var next := axis.rotated(Vector3.UP,TAU/64)
+		for band: int in range(1,profile.size()):
+			var previous: Vector2 = profile[band-1]
+			var current: Vector2 = profile[band]
+			var color := iron if band==5 else (finish if band==2 else alloy)
+			var start := axis*previous.x+Vector3.UP*previous.y
+			var middle := next*previous.x+Vector3.UP*previous.y
+			var end := next*current.x+Vector3.UP*current.y
+			builder.triangle(start,middle,end,color)
+			builder.triangle(start,end,axis*current.x+Vector3.UP*current.y,color)
+	var paired := vehicle_id in ["I20","P7","EVO6"]
+	var count := int({"F160":8,"R200":12,"A240":15,"WRX":7,"I20":6,"DELTA":6}.get(vehicle_id,5))
+	for spoke: int in range(count):
+		for blade: int in range(2 if paired else 1):
+			var prior := PackedVector3Array()
+			for step: int in range(6):
+				var fraction := step/5.0
+				var angle := TAU*spoke/count+(.19*fraction if vehicle_id=="P7" else 0.0)
+				if paired: angle += (-1 if blade==0 else 1)*lerpf(.18,.115,fraction)
+				var radial := Vector3.RIGHT.rotated(Vector3.UP,angle)
+				var across := radial.cross(Vector3.UP)
+				var width := (.012 if paired else minf(.032,.193/count))*lerpf(1.05,.83,fraction)
+				var height := -.029+.017*sin(fraction*2.62)
+				var center := radial*lerpf(.053,.208,fraction)+Vector3.UP*height
+				var row := PackedVector3Array([center-across*width-Vector3.UP*.018,center-across*width*.79,
+					center+Vector3.UP*.004,center+across*width*.79,center+across*width-Vector3.UP*.018])
+				if step>0:
+					for index: int in range(4):
+						var tint := alloy.darkened(.22) if index in [0,3] else alloy
+						builder.triangle(prior[index],prior[index+1],row[index+1],tint)
+						builder.triangle(prior[index],row[index+1],row[index],tint)
+				prior = row
+	builder.cone(.175,.175,.014,Vector3.DOWN*.077,Color("888b8d"),48)
+	builder.cone(.105,.096,.026,Vector3.DOWN*.064,iron,32)
+	builder.cone(.076,.058,.046,Vector3.DOWN*.038,alloy,32)
+	builder.cone(.027,.025,.009,Vector3.DOWN*.011,iron,20)
+	for index: int in range(5):
+		var bolt := Vector3.RIGHT.rotated(Vector3.UP,index*TAU/5)*.044
+		builder.cone(.011,.011,.004,bolt-Vector3.UP*.014,iron,12)
+		builder.cone(.0075,.0075,.009,bolt-Vector3.UP*.009,finish,6)
+	for index: int in range(24):
+		var radial := Vector3.RIGHT.rotated(Vector3.UP,index*TAU/24)
+		var center := radial*.143-Vector3.UP*.069
+		var offset := radial.rotated(Vector3.UP,.48)*.022
+		var width := radial.cross(Vector3.UP)*.002
+		builder.triangle(center-offset-width,center+offset,center-offset+width,iron)
+	var mesh := builder.finish()
 	var material := StandardMaterial3D.new()
 	material.vertex_color_use_as_albedo=true
-	material.metallic=.75
-	material.roughness=.3
+	material.metallic=.66
+	material.roughness=.285
 	material.cull_mode=BaseMaterial3D.CULL_DISABLED
-	hifi_rim.surface_set_material(0,material)
-	return hifi_rim
+	mesh.surface_set_material(0,material)
+	rims[vehicle_id] = mesh
+	return mesh
 
 
 static func install_hubs(pivot: Node3D) -> void:

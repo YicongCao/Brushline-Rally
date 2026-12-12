@@ -141,21 +141,29 @@ func _build_mountains() -> void:
 	floor_visual.mesh = floor_mesh
 	floor_visual.position = center+Vector3.DOWN*35
 	dressing.add_child(floor_visual)
+	var erosion := FastNoiseLite.new()
+	erosion.seed = 285
+	erosion.frequency = .008
+	erosion.fractal_octaves = 5
 	for ring: int in range(3):
 		var tool := SurfaceTool.new()
 		tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-		for i: int in range(144):
-			for band: int in range(4):
-				var a := _mountain_point(ring,i,band)
-				var b := _mountain_point(ring,i+1,band)
-				var c := _mountain_point(ring,i,band+1)
-				var d := _mountain_point(ring,i+1,band+1)
-				for vertex: Vector3 in [a,c,b,b,c,d]:
+		var samples := PackedVector3Array()
+		for column: int in range(513):
+			for band: int in range(15):
+				samples.append(_mountain_point(ring,column,band,erosion))
+		for column: int in range(512):
+			for band: int in range(14):
+				var index := column*15+band
+				var inner_left := samples[index]
+				var outer_left := samples[index+1]
+				var inner_right := samples[index+15]
+				var outer_right := samples[index+16]
+				for vertex: Vector3 in [inner_left,outer_left,inner_right,inner_right,outer_left,outer_right]:
 					var stone := smoothstep(30,140,vertex.y-center.y)
 					var base := Color("8991ad").lerp(Color("b2bfd3"),stone)
-					var color := base.lerp(Color("b6cce1"),ring*0.26).darkened(0.035*sin(i*0.8+band))
+					var color := base.lerp(Color("b6cce1"),ring*0.26).darkened(0.035*sin(column*0.8+band))
 					tool.set_color(color.srgb_to_linear())
-					tool.set_smooth_group(-1)
 					tool.add_vertex(vertex)
 		tool.generate_normals()
 		var mountain := MeshInstance3D.new()
@@ -169,13 +177,15 @@ func _build_mountains() -> void:
 		dressing.add_child(mountain)
 
 
-func _mountain_point(ring: int, index: int, band: int) -> Vector3:
-	var angle := TAU*index/144.0
-	var radius := 520.0+ring*390.0+band*95.0+sin(angle*9+band*0.9)*22
-	var profile: float = [-40,38,150,72,-40][band]
-	var crags := 0.7+0.3*sin(angle*5+ring)+0.22*sin(angle*11+1)+0.12*sin(angle*23+band)
-	var height := profile*crags+maxf(profile,0)*ring*0.3
-	return center+Vector3(cos(angle)*radius,height,sin(angle)*radius)
+func _mountain_point(ring: int, index: int, band: int, erosion: FastNoiseLite) -> Vector3:
+	var angle := TAU*index/512.0
+	var radius := 520.0+ring*390.0+band*28.0+sin(angle*9+band*.28)*32
+	var outward := Vector3(cos(angle),0,sin(angle))
+	var relief := erosion.get_noise_3dv(outward*radius+Vector3.UP*band*8)
+	var ridge := sin(PI*band/14.0)
+	var crags := .92+.24*sin(angle*5+ring)+.14*sin(angle*11+1)+.07*sin(angle*23+band*.27)
+	var height := -55+(152+ring*66)*ridge*(crags+relief*.44)
+	return center+outward*radius+Vector3.UP*height
 
 
 func set_style(enabled: bool) -> void:

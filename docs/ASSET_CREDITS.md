@@ -52,3 +52,20 @@
 - 地图、车库、五车概念由内置 imagegen 生成，保存于 `docs/expansion/concepts/`，只作设计参考。实际环境、车库货架、安装动画和 UI 由项目网格与代码实现。
 - 五车声音由 `scripts/generate_expansion_audio.py` 原创合成，不包含实车录音或第三方音频采样。赤岩峡谷目前复用已有高地配乐与风声。
 - 沙地中文提示使用既有 Kokoro 声线与许可生成，逐句记录已追加到 `assets/audio/voice/lines.json`。
+
+## Cinema 赛段材质与天空
+
+`assets/cinema/` 中的 19 个纹理文件来自 [Poly Haven](https://polyhaven.com/license)，按 CC0 发布，随游戏本地加载。车辆沿用项目的八套 GLB。轮圈、车身附件、驾驶舱、观景台、护栏和植被几何由项目代码生成。
+
+| 用途 | 素材 | 作者 |
+| --- | --- | --- |
+| 夕照松岭天空 | [Qwantani Sunset Pure Sky](https://polyhaven.com/a/qwantani_sunset_puresky) | Greg Zaal、Jarod Guest |
+| 晴岬海岸天空 | [Kloofendal 48d Partly Cloudy Pure Sky](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) | Greg Zaal、Jarod Guest |
+| 雾杉高地天空 | [Qwantani Dusk 1 Pure Sky](https://polyhaven.com/a/qwantani_dusk_1_puresky) | Greg Zaal、Jarod Guest |
+| 赤岩峡谷天空 | [Qwantani Late Afternoon Pure Sky](https://polyhaven.com/a/qwantani_late_afternoon_puresky) | Greg Zaal、Jarod Guest |
+| 碎石路、泥泞车辙 | [Gravel Road](https://polyhaven.com/a/gravel_road)、[Muddy Tracks](https://polyhaven.com/a/muddy_tracks) | Amal Kumar |
+| 沥青和草地 | [Asphalt 02](https://polyhaven.com/a/asphalt_02)、[Aerial Grass Rock](https://polyhaven.com/a/aerial_grass_rock) | Rob Tuytel |
+| 沙砾与车身积尘 | [Gravelly Sand](https://polyhaven.com/a/gravelly_sand) | Dario Barresi |
+| 林地表层 | [Forest Ground 04](https://polyhaven.com/a/forest_ground_04) | Rob Tuytel、Rico Cilliers |
+| 岩壁及路肩碎岩 | [Rock Face 03](https://polyhaven.com/a/rock_face_03) | Dario Barresi、Rico Cilliers |
+| 树皮颜色与针叶遮罩 | [Fir Tree 01](https://polyhaven.com/a/fir_tree_01) | Rob Tuytel、Rico Cilliers |

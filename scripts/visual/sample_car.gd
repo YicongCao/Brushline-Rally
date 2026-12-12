@@ -2,7 +2,8 @@ class_name RallySampleCar
 extends RefCounted
 
 var body := Node3D.new()
-var brake_material := StandardMaterial3D.new()
+var brake_lights := preload("res://scripts/presentation/brake_lights.gd").new()
+var brake_material := brake_lights.material
 var original_visuals: Array[Node3D] = []
 var original_hubs: Array[Node3D] = []
 var styled_hubs: Array[Node3D] = []
@@ -101,21 +102,9 @@ func _build_model(car: RallyVehicle, definition: RallyVehicleDefinition) -> void
 		var original: Node3D = car.get_node(node_name)
 		original_visuals.append(original)
 		original.visible = false
-	brake_material.albedo_color = Color("95261e")
-	brake_material.emission_enabled = true
-	brake_material.emission = Color("f45a36")
-	_bind_lamps(body)
+	brake_lights.mount(body)
 	if definition.vehicle_id in RallyVehicleAppearance.HIFI_VEHICLES:
+		var rim := RallyWheelMeshes.aero_rim(definition.vehicle_id)
 		for wheel: Node3D in car.wheel_visuals:
-			for node: Node in wheel.find_children("WhiteFiveSpoke","MeshInstance3D",true,false): (node as MeshInstance3D).mesh=RallyWheelMeshes.aero_rim()
-	if definition.vehicle_id=="WRX":
-		var gold:=StandardMaterial3D.new()
-		gold.albedo_color=Color("d6b046")
-		for wheel: Node3D in car.wheel_visuals:
-			for node: Node in wheel.find_children("WhiteFiveSpoke","MeshInstance3D",true,false): node.material_override=gold
-
-
-
-func _bind_lamps(node: Node) -> void:
-	if node is MeshInstance3D and str(node.name).begins_with("BrakeLamp"): node.material_override = brake_material
-	for child: Node in node.get_children(): _bind_lamps(child)
+			for node: MeshInstance3D in wheel.find_children("WhiteFiveSpoke","MeshInstance3D",true,false):
+				node.mesh = rim

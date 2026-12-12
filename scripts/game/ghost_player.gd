@@ -44,7 +44,7 @@ func build(vehicle: RallyVehicleDefinition, data: Dictionary,translucent: bool =
 		pivot.add_child(tire)
 		for side: float in [-1,1]:
 			var hub := MeshInstance3D.new()
-			hub.mesh=RallyWheelMeshes.aero_rim() if vehicle.vehicle_id in RallyVehicleAppearance.HIFI_VEHICLES else RallyWheelMeshes.five_spoke()
+			hub.mesh=RallyWheelMeshes.aero_rim(vehicle.vehicle_id) if vehicle.vehicle_id in RallyVehicleAppearance.HIFI_VEHICLES else RallyWheelMeshes.five_spoke()
 			hub.position.y=side*.125
 			hub.rotation.x=PI if side<0 else 0
 			tire.add_child(hub)
@@ -53,6 +53,7 @@ func build(vehicle: RallyVehicleDefinition, data: Dictionary,translucent: bool =
 
 
 func _tint(node: Node) -> void:
+	if node is Decal: node.hide()
 	if node is MeshInstance3D:
 		if str(node.name).begins_with("Outline_"):
 			var line := ShaderMaterial.new()

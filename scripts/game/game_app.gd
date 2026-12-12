@@ -635,7 +635,8 @@ func show_results(result: Dictionary) -> void:
 		race.replay.queue_free()
 	race.replay = RallyReplayController.new()
 	race.add_child(race.replay)
-	var replaying: bool = race.replay.begin(race,race.trajectory.payload(race.challenge.key(),result.total_time),RallyPlateText.display(profile.data.get("plate","")))
+	var playback: Dictionary = race.trajectory.replay_payload(race.challenge.key(),result.total_time)
+	var replaying: bool = race.replay.begin(race,playback,RallyPlateText.display(profile.data.get("plate","")))
 	audio.playback = replaying
 	audio.set_scene(race.challenge.stage.environment_id if replaying else "")
 	var outcome: Dictionary = result.outcome
