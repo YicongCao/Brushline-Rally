@@ -6,10 +6,13 @@
 
 ## 简介
 
-采用漫画套色画风、完全离线的计时拉力游戏。最近发行版本为 **[Brushline Rally 0.5.0](https://github.com/YicongCao/Brushline-Rally/releases/tag/v0.5.0)**：三条主题赛道、大众 GTI／宝马 M3 E30／奥迪 quattro S1 三辆赛车、三档动力的 27 个独立挑战、奖牌与分段计时、个人幽灵、本地档案、赛后回放、航拍相册及声音。底层仍采用原有 120 Hz 车辆与轮胎系统。
+**[Brushline Rally 0.6.0](https://github.com/YicongCao/Brushline-Rally/releases/tag/v0.6.0)** 是一款离线计时拉力游戏。四条赛道、八台车和三档动力组成 96 个固定挑战。游戏采用 120 Hz 车辆与轮胎模拟，支持分段计时、奖牌、本地档案、个人幽灵、赛后回放和航拍相册。
 
+0.6.0 加入 3.6 km 的赤岩峡谷及 i20 N Rally2、Delta Integrale、EVO VI、WRX STI 2015 和新 P7 四驱。自由改装车库提供四类免费配件、七项调校、每车三个方案槽、600 m 试车与独立改装计时。
 
-**当前源码扩展：** 新增赤岩峡谷（3.6 km 红岩与沙漠）、i20 N Rally2、Delta Integrale、EVO VI、WRX STI 2015 和新 P7 四驱，共 4 赛道 × 8 车 × 3 动力档、96 个固定挑战。自由改装车库提供四类免费配件、七项调校、每车三个方案槽、600 m 试车与独立改装计时。该扩展尚未打包发布；0.5.0 下载内容仍为原三赛道、三车。
+[0.6.0 发布说明](docs/releases/v0.6.0.zh-CN.md) · [Cinema 实机预览](docs/cinema/README.md) · [四图改造前后对照](docs/cinema/before-after.jpg) · [八台车近景](docs/cinema/fleet.jpg)
+
+![四条赛道与半透明驾驶 HUD](docs/cinema/stages.jpg)
 
 [车型与场景实机画廊](docs/expansion/index.html) · [车库操作](docs/expansion/GARAGE.md) · [扩展验证](docs/expansion/VALIDATION.md)
 
@@ -27,7 +30,7 @@
 
 主菜单次行的 **录屏复刻** 是独立的 52.375 秒实机回放：白天砂石、枯树林、夕阳公路、雨夜，最后切回开场。空格 / Esc / 手柄 Start 可暂停；结束后可重播或返回主菜单。它不播放视频文件，也不会写入成绩或档案。[分镜与复现命令](docs/brushline/showcase/REFERENCE_FILM.zh-CN.md)
 
-**发行包下载：** 从 [最新发行版](https://github.com/YicongCao/Brushline-Rally/releases/latest) 下载对应系统的 ZIP，解压后打开 macOS 的 `Brushline Rally.app` 或 Windows 的 `Brushline Rally.exe`。0.5.0 macOS 包通过自动启动、驾驶及演示素材检查；Windows 包完成交叉导出与结构校验，未进行真实 Windows 运行验收。奖牌阈值仍待熟练真人基准跑标定。
+从 [最新发行版](https://github.com/YicongCao/Brushline-Rally/releases/latest) 下载对应系统的 ZIP，解压后打开 macOS 的 `Brushline Rally.app` 或 Windows 的 `Brushline Rally.exe`。同名 `.sha256` 文件可用于校验下载。画面设置中的「简化画质」可以降低渲染负载，「镜头光斑」可单独关闭。
 
 <table>
   <tr>
@@ -141,9 +144,9 @@ godot --path . --max-fps 60 --script res://scripts/dev/readme_showcase.gd -- --t
 
 `m6-perf` 需要真实 Metal 窗口并耗时约 12 分钟；它以生产自动驾驶连续跑三次，分别覆盖默认跟车、驾驶舱和 T 调试面板，输出原始帧间隔、60 帧节奏 P95/P99、Godot 总物理、车辆回调、draw call、三角元及内存趋势到 `logs/m6_performance.json`。性能报告与测量限制见 [M6 验收记录](docs/M6_VALIDATION.zh-CN.md)。
 
-macOS 导出要求安装与 `.godot-version` 完全一致的 4.7.2 模板；`doctor` 会显示模板状态。产物位于忽略版本控制的 `builds/macos/Brushline Rally.app` 和 `Brushline-Rally-0.5.0-macos-universal.zip`。当前包使用本机可验证的 ad-hoc 签名，不是 Developer ID 正式签名，也没有 Apple 公证；从网络下载或传到其他 Mac 后仍可能触发 Gatekeeper 提示。
+macOS 导出要求安装与 `.godot-version` 完全一致的 4.7.2 模板。`doctor` 会显示模板状态。产物位于忽略版本控制的 `builds/macos/Brushline Rally.app` 和 `builds/macos/Brushline-Rally-0.6.0-macos-universal.zip`。当前包使用 ad-hoc 签名，未经 Apple 公证，下载后可能触发 Gatekeeper 提示。
 
-Windows x86_64 包可由同一台 Mac 使用官方 4.7.2 模板交叉导出，不需要 Windows SDK。产物位于 `builds/windows/Brushline Rally/Brushline Rally.exe` 和 `Brushline-Rally-windows-x86_64.zip`，PCK 嵌入 EXE；目前没有 Authenticode 签名，可能触发 SmartScreen。macOS 只能校验 PE 结构和导出资源，不能运行 `.exe`；复制到 Windows 后执行 `powershell -ExecutionPolicy Bypass -File scripts/windows_smoke.ps1`，并重新完成 D3D12/Vulkan、镜头光斑、真实性能和手柄验收。
+Windows x86_64 包可由同一台 Mac 使用官方 4.7.2 模板交叉导出，不需要 Windows SDK。产物位于 `builds/windows/Brushline Rally/Brushline Rally.exe` 和 `builds/windows/Brushline-Rally-0.6.0-windows-x86_64.zip`，PCK 嵌入 EXE。目前没有 Authenticode 签名，可能触发 SmartScreen。交叉导出后可校验 PE 结构和导出资源。复制到 Windows 后执行 `powershell -ExecutionPolicy Bypass -File scripts/windows_smoke.ps1`，并重新完成 D3D12/Vulkan、镜头光斑、真实性能和手柄验收。
 
 启动日志位于 `logs/startup_import.log` 与 `logs/game.log`；其他检查日志也写入 `logs/`。
 
@@ -268,7 +271,7 @@ v0.2 轮胎模型已按 [技术方案](docs/V0.2_TIRE_CONTACT_DEFORMATION.zh-CN.
 
 执行顺序与验收标准见 [开发计划](docs/DEVELOPMENT_PLAN.zh-CN.md)。手柄优先标定，键盘通过输入平滑与车速相关转向辅助降低难度，两者共享相同车辆物理。
 
-最新赛道与选车改动见 [赛道第二版更新](docs/ROUTE_V2_UPDATE.zh-CN.md)。当前运行版本为 `0.5.0`；路线版本 7，前驱车标定 fp4（220／330／440 PS），后驱与四驱仍为 fp3。旧前驱成绩保留，按标定版本隔离。页面动效、回放与音乐调整见 [体验打磨更新](docs/CINEMATIC_POLISH.zh-CN.md)。
+赛道与选车改动见 [赛道第二版更新](docs/ROUTE_V2_UPDATE.zh-CN.md)。历史成绩按赛道、车辆和标定版本隔离。页面动效、回放与音乐调整见 [体验打磨更新](docs/CINEMATIC_POLISH.zh-CN.md)。
 
 本轮界面、混合路面与窄桥、回放、航拍相册和四主题 MIDI 配乐见 [玩家体验更新](docs/PLAYER_EXPERIENCE_UPDATE.zh-CN.md)。
 

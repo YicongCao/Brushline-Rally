@@ -1,10 +1,12 @@
 class_name RallyPackageSmoke
 extends RefCounted
 
+const EXPECTED_VERSION := "0.6.0"
+
 
 static func run(scene: Node3D) -> void:
 	var failures := PackedStringArray()
-	if ProjectSettings.get_setting("application/config/version","")!="0.5.0":
+	if ProjectSettings.get_setting("application/config/version","")!=EXPECTED_VERSION:
 		failures.append("application version")
 	if scene.generator.route.length<3000 or scene.vehicle.wheels.size()!=4:
 		failures.append("main stage resources")
@@ -57,7 +59,7 @@ static func run_app(app: Node) -> void:
 	app.prefs=RallyGameSettings.new()
 	app.audio.apply_settings(app.prefs)
 	if app.profile.set_plate("PACK-160") != OK: failures.append("player plate save")
-	if ProjectSettings.get_setting("application/config/version","")!="0.5.0": failures.append("application version")
+	if ProjectSettings.get_setting("application/config/version","")!=EXPECTED_VERSION: failures.append("application version")
 	if app.screen!="home": failures.append("main menu")
 	for stage: String in RallyContentCatalog.STAGES:
 		for vehicle: String in RallyContentCatalog.VEHICLES:
@@ -74,6 +76,10 @@ static func run_app(app: Node) -> void:
 	app.chosen_stage = "sunset_ridge"
 	app.chosen_vehicle = "F160"
 	await app.start_race()
+	var sky: ShaderMaterial = app.race.presentation.environment.sky.sky_material
+	if not sky.get_shader_parameter("sky_photo") is Texture2D: failures.append("packaged HDR sky")
+	if app.race.game_hud.accent!=RallyHUD.stage_color(app.race.challenge.stage): failures.append("stage HUD color")
+	if app.race.presentation.car_style.brake_lights.spots.size()!=2: failures.append("brake glare mounts")
 	app.race._set_autopilot_mode_name("vgamepad")
 	for i: int in range(240):
 		if app.get_tree().paused or app.race.controls.blocked:
@@ -108,20 +114,21 @@ static func run_app(app: Node) -> void:
 	await app.leave_race()
 	await app.get_tree().process_frame
 	if app.screen!="stages": failures.append("return flow")
-	# Exercise shipped guide vectors and all seven replay recordings in the real .app.
 	app.show_guide()
 	if app.ui.find_children("*","RallyControlGuide",true,false).size()!=2: failures.append("packaged control diagrams")
-	await app.start_benchmark()
-	if not is_instance_valid(app.showcase) or not app.showcase.ready_to_play:
-		failures.append("packaged showcase preparation")
-	else:
+	for manifest: String in [RallyShowcaseDirector.MANIFEST,RallyShowcaseDirector.REFERENCE_MANIFEST]:
+		await app.start_benchmark(manifest)
+		if not is_instance_valid(app.showcase) or not app.showcase.ready_to_play:
+			failures.append("packaged showcase preparation "+manifest)
+			continue
 		app.showcase.set_process(false)
 		app.showcase.seek(19.82)
-		if app.showcase.telemetry_hud.model.rpm<=0: failures.append("packaged showcase HUD")
-		app.showcase.seek(74.99)
+		if not app.showcase.reference_cut and app.showcase.telemetry_hud.model.rpm<=0: failures.append("packaged showcase HUD")
+		app.showcase.seek(app.showcase.duration-.01)
 		app.showcase._process(.02)
-		if app.screen!="showcase_result": failures.append("packaged showcase finish")
+		if app.screen!="showcase_result": failures.append("packaged showcase finish "+manifest)
 		app._showcase_exit()
+		await app.get_tree().process_frame
 	app.audio.set_process(false)
 	app.audio.stop_all()
 	await app.get_tree().create_timer(.12).timeout
